@@ -5024,111 +5024,389 @@ function updateEmotes(){
 }
 function updateEmoteBtn(){ const b=$('gEmote'); if(b) b.style.display = (emotesOn() && G && !tut3Active && !WATCH.on && $('gameArea').style.display!=='none') ? 'block' : 'none'; }
 
-// ── GRADAS 3D (etapa 1): espectadores con cuerpo, cabeza y brazos articulados, animados por código ──
-const STANDS={cheer:0, stands:[], frame:0, mood:'normal'};
-const ROW_H=0.085, ROW_D=0.13, SEAT_ROWS=4, PERSON_GAP=0.09;
-const STAND_SPECS=[
-  {name:'back',  O:[1.95,C.TH,0],     U:[0,0,1], Out:[1,0,0],  len:2.2,  col:0x7a2cff, neon:0xd68bff},   // detrás del rival (J2 / IA)
-  {name:'sideP', O:[0.925,C.TH,1.05], U:[1,0,0], Out:[0,0,1],  len:2.75, col:0x0a9fb8, neon:0x7ff6ff},  // lateral
-  {name:'sideN', O:[0.925,C.TH,-1.05],U:[1,0,0], Out:[0,0,-1], len:2.75, col:0x0a9fb8, neon:0x7ff6ff}   // lateral
+
+// ═══════════════════════════════════════════════════════════
+// ESTADIO 3D — GRADAS MEJORADAS Y PÚBLICO ANIMADO
+// Reemplaza el sistema anterior de gradas.
+// ═══════════════════════════════════════════════════════════
+
+const STANDS = {
+  cheer: 0,
+  stands: [],
+  frame: 0,
+  mood: 'normal'
+};
+
+const ROW_H = 0.085;
+const ROW_D = 0.13;
+const SEAT_ROWS = 4;
+const PERSON_GAP = 0.09;
+
+const STAND_SPECS = [
+  {
+    name: 'back',
+    O: [1.95, C.TH, 0],
+    U: [0, 0, 1],
+    Out: [1, 0, 0],
+    len: 2.2,
+    col: 0x28145c,
+    neon: 0xb45cff
+  },
+  {
+    name: 'sideP',
+    O: [0.925, C.TH, 1.05],
+    U: [1, 0, 0],
+    Out: [0, 0, 1],
+    len: 2.75,
+    col: 0x102d59,
+    neon: 0x21dfff
+  },
+  {
+    name: 'sideN',
+    O: [0.925, C.TH, -1.05],
+    U: [1, 0, 0],
+    Out: [0, 0, -1],
+    len: 2.75,
+    col: 0x102d59,
+    neon: 0x21dfff
+  }
 ];
-const _Y=new THREE.Vector3(0,1,0), _X=new THREE.Vector3(1,0,0), _Z=new THREE.Vector3(0,0,1);
-const _one=new THREE.Vector3(1,1,1), _tmpM=new THREE.Matrix4(), _tmpV=new THREE.Vector3(), _tmpQ=new THREE.Quaternion(), _tmpQ2=new THREE.Quaternion();
-function standStepGeo(spec){
-  const U=new THREE.Vector3().fromArray(spec.U), Out=new THREE.Vector3().fromArray(spec.Out);
-  const dx=Math.abs(U.x)*spec.len+Math.abs(Out.x)*SEAT_ROWS*ROW_D, dz=Math.abs(U.z)*spec.len+Math.abs(Out.z)*SEAT_ROWS*ROW_D;
-  return {dx, dz};
-}
-function buildStands(){
-  // sombreado por vértices: más claro arriba y más oscuro abajo, sin depender de la luz de la escena
-  const shade=(g,top,bot)=>{ const pos=g.attributes.position, n=pos.count; let mn=Infinity,mx=-Infinity;
-    for(let i=0;i<n;i++){ const y=pos.getY(i); if(y<mn) mn=y; if(y>mx) mx=y; }
-    const a=new THREE.Color(top), b=new THREE.Color(bot), c=new Float32Array(n*3);
-    for(let i=0;i<n;i++){ const k=(pos.getY(i)-mn)/((mx-mn)||1); c[i*3]=b.r+(a.r-b.r)*k; c[i*3+1]=b.g+(a.g-b.g)*k; c[i*3+2]=b.b+(a.b-b.b)*k; }
-    g.setAttribute('color', new THREE.BufferAttribute(c,3)); return g; };
-  const shared={
-    body:  shade(new THREE.CylinderGeometry(0.023,0.027,0.068,12).translate(0,0.034,0), '#ffffff', '#6a6a6a'),       // torso redondeado
-    head:  shade(new THREE.SphereGeometry(0.018,14,12).translate(0,0.022,0), '#ffffff', '#8a8a8a'),                    // cabeza con pivote en el cuello
-    hair:  shade(new THREE.SphereGeometry(0.0195,14,10,0,Math.PI*2,0,Math.PI*0.5).translate(0,0.022,0), '#ffffff', '#7a7a7a'),  // pelo: casquete superior
-    arm:   shade(new THREE.CylinderGeometry(0.0062,0.0056,0.06,8).translate(0,-0.03,0), '#ffffff', '#6a6a6a')           // brazo con pivote en el hombro
+
+const _X = new THREE.Vector3(1, 0, 0);
+const _Z = new THREE.Vector3(0, 0, 1);
+const _one = new THREE.Vector3(1, 1, 1);
+const _tmpM = new THREE.Matrix4();
+const _tmpV = new THREE.Vector3();
+const _tmpQ = new THREE.Quaternion();
+const _tmpQ2 = new THREE.Quaternion();
+
+function standStepGeo(spec) {
+  const U = new THREE.Vector3(...spec.U);
+  const Out = new THREE.Vector3(...spec.Out);
+
+  return {
+    dx: Math.abs(U.x) * spec.len +
+        Math.abs(Out.x) * SEAT_ROWS * ROW_D,
+    dz: Math.abs(U.z) * spec.len +
+        Math.abs(Out.z) * SEAT_ROWS * ROW_D
   };
-  // colores saturados, sin blanco ni negro
-  const shirts=['#d7263d','#f4a100','#1e88e5','#43a047','#8e24aa','#ff6f00','#00acc1','#c2185b','#5e35b1','#fdd835'];
-  const skins=['#e8b98c','#d19a6e','#b07148','#8a5632','#f0c9a4','#6e4224'];
-  const hairs=['#2a1c12','#4a2f1b','#7a4e22','#c99a4a','#3a2a24','#8b2e1f'];
-  STANDS.stands=STAND_SPECS.map(spec=>{
-    const U=new THREE.Vector3().fromArray(spec.U), Out=new THREE.Vector3().fromArray(spec.Out), O=new THREE.Vector3().fromArray(spec.O);
-    const q=new THREE.Quaternion().setFromUnitVectors(_Z, Out.clone().negate());    // el público mira hacia la mesa
-    // escalones de la grada: un color único y un borde de neón en cada fila
-    const stepMat=new THREE.MeshStandardMaterial({color:spec.col, emissive:spec.col, emissiveIntensity:0.22, roughness:0.7});
-    const neonMat=new THREE.MeshBasicMaterial({color:spec.neon});
-    const glowMat=new THREE.MeshBasicMaterial({color:spec.neon, transparent:true, opacity:0.28, depthWrite:false, blending:THREE.AdditiveBlending});
-    const sg=standStepGeo(spec);
-    for(let r=0;r<SEAT_ROWS;r++){
-      const cy=C.TH+r*ROW_H+ROW_H/2;
-      const cen=O.clone().add(Out.clone().multiplyScalar(r*ROW_D+ROW_D/2)); cen.y=cy;
-      const step=new THREE.Mesh(new THREE.BoxGeometry(sg.dx,ROW_H,sg.dz), stepMat); step.position.copy(cen); scene.add(step);
-      const lip=O.clone().add(Out.clone().multiplyScalar(r*ROW_D)); lip.y=C.TH+(r+1)*ROW_H;
-      const nl=new THREE.Mesh(new THREE.BoxGeometry(sg.dx+0.012,0.012,sg.dz+0.012), neonMat); nl.position.copy(lip); scene.add(nl);
-      const gl=new THREE.Mesh(new THREE.BoxGeometry(sg.dx+0.03,0.03,sg.dz+0.03), glowMat); gl.position.copy(lip); scene.add(gl);
-    }
-    // personas: una fila tras otra, con variedad de camiseta, piel, tamaño, ritmo y fase
-    const people=[];
-    for(let r=0;r<SEAT_ROWS;r++){
-      for(let u=-spec.len/2+0.05; u<=spec.len/2-0.05; u+=PERSON_GAP){
-        const base=O.clone().add(U.clone().multiplyScalar(u)).add(Out.clone().multiplyScalar(r*ROW_D+ROW_D/2));
-        base.y=C.TH+r*ROW_H+ROW_H;
-        people.push({u, r, base, q:q.clone(), ph:Math.random()*Math.PI*2, sp:0.7+Math.random()*0.8,
-          shirt:shirts[Math.floor(Math.random()*shirts.length)], skin:skins[Math.floor(Math.random()*skins.length)], hair:hairs[Math.floor(Math.random()*hairs.length)]});
+}
+
+function buildStands() {
+
+  const shirts = [
+    0xe53955, 0xffa726, 0x2196f3,
+    0x43a047, 0xab47bc, 0x00acc1,
+    0xec407a, 0xffd54f, 0x5c6bc0
+  ];
+
+  const skins = [
+    0xe8b98c, 0xd19a6e, 0xb07148,
+    0x8a5632, 0xf0c9a4, 0x6e4224
+  ];
+
+  const hairs = [
+    0x24170f, 0x49301e, 0x80552b,
+    0xc99a4a, 0x30231e, 0x8b2e1f
+  ];
+
+  const geometry = {
+    body: new THREE.SphereGeometry(0.027, 12, 10),
+    head: new THREE.SphereGeometry(0.019, 14, 12),
+    hair: new THREE.SphereGeometry(0.020, 12, 8),
+    arm: new THREE.CylinderGeometry(0.006, 0.008, 0.065, 8),
+    leg: new THREE.CylinderGeometry(0.008, 0.009, 0.045, 8),
+    seat: new THREE.BoxGeometry(0.065, 0.012, 0.045)
+  };
+
+  geometry.body.scale(1, 1.35, 0.75);
+  geometry.head.scale(1, 1.08, 0.95);
+  geometry.hair.scale(1, 0.55, 1);
+
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.75,
+    metalness: 0.02
+  });
+
+  STANDS.stands = STAND_SPECS.map(spec => {
+
+    const U = new THREE.Vector3(...spec.U);
+    const Out = new THREE.Vector3(...spec.Out);
+    const O = new THREE.Vector3(...spec.O);
+
+    const q = new THREE.Quaternion()
+      .setFromUnitVectors(_Z, Out.clone().negate());
+
+    const sg = standStepGeo(spec);
+
+    // ── ESTRUCTURA DE LAS GRADAS ──
+
+    for (let r = 0; r < SEAT_ROWS; r++) {
+
+      const cy = C.TH + r * ROW_H + ROW_H / 2;
+
+      const center = O.clone()
+        .add(Out.clone().multiplyScalar(r * ROW_D + ROW_D / 2));
+
+      center.y = cy;
+
+      const step = new THREE.Mesh(
+        new THREE.BoxGeometry(sg.dx, ROW_H, sg.dz),
+        new THREE.MeshStandardMaterial({
+          color: spec.col,
+          metalness: 0.55,
+          roughness: 0.35,
+          emissive: spec.col,
+          emissiveIntensity: 0.16
+        })
+      );
+
+      step.position.copy(center);
+      scene.add(step);
+
+      // Borde luminoso de cada nivel
+      const lip = O.clone()
+        .add(Out.clone().multiplyScalar(r * ROW_D));
+
+      lip.y = C.TH + (r + 1) * ROW_H;
+
+      const led = new THREE.Mesh(
+        new THREE.BoxGeometry(sg.dx + 0.025, 0.014, sg.dz + 0.025),
+        new THREE.MeshBasicMaterial({
+          color: spec.neon
+        })
+      );
+
+      led.position.copy(lip);
+      scene.add(led);
+
+      // Asientos individuales
+      for (let u = -spec.len / 2 + 0.05;
+           u <= spec.len / 2 - 0.05;
+           u += 0.13) {
+
+        const seat = new THREE.Mesh(
+          geometry.seat,
+          new THREE.MeshStandardMaterial({
+            color: r % 2 ? 0x172b58 : 0x24194f,
+            metalness: 0.3,
+            roughness: 0.55
+          })
+        );
+
+        seat.position.copy(
+          O.clone()
+            .add(U.clone().multiplyScalar(u))
+            .add(Out.clone().multiplyScalar(r * ROW_D + ROW_D / 2))
+        );
+
+        seat.position.y = cy + 0.025;
+        seat.quaternion.copy(q);
+        scene.add(seat);
       }
     }
-    const N=people.length;
-    const crowdMat=()=>new THREE.MeshBasicMaterial({vertexColors:true});
-    const mk=(geo)=>{ const m=new THREE.InstancedMesh(geo, crowdMat(), N); m.frustumCulled=false; scene.add(m); return m; };
-    const bodyM=mk(shared.body), headM=mk(shared.head), hairM=mk(shared.hair), armL=mk(shared.arm), armR=mk(shared.arm);
-    const col=new THREE.Color();
-    people.forEach((p,i)=>{ bodyM.setColorAt(i,col.set(p.shirt)); armL.setColorAt(i,col.set(p.shirt)); armR.setColorAt(i,col.set(p.shirt)); headM.setColorAt(i,col.set(p.skin)); hairM.setColorAt(i,col.set(p.hair)); });
-    [bodyM,headM,hairM,armL,armR].forEach(m=>{ if(m.instanceColor) m.instanceColor.needsUpdate=true; });
-    // punto de referencia para comprobar que la grada se ve en pantalla
-    const center=new THREE.Object3D(); center.position.copy(O.clone().add(Out.clone().multiplyScalar(1.5*ROW_D))); center.position.y=C.TH+2*ROW_H;
-    scene.add(center);
-    return {name:spec.name, len:spec.len, people, body:bodyM, head:headM, hair:hairM, armL, armR, mesh:center, U, Out};
+
+    // ── PÚBLICO 3D ──
+
+    const people = [];
+
+    for (let r = 0; r < SEAT_ROWS; r++) {
+
+      for (let u = -spec.len / 2 + 0.05;
+           u <= spec.len / 2 - 0.05;
+           u += PERSON_GAP) {
+
+        const base = O.clone()
+          .add(U.clone().multiplyScalar(u))
+          .add(Out.clone().multiplyScalar(r * ROW_D + ROW_D / 2));
+
+        base.y = C.TH + r * ROW_H + ROW_H;
+
+        people.push({
+          base,
+          q: q.clone(),
+          phase: Math.random() * Math.PI * 2,
+          speed: 0.7 + Math.random() * 0.8,
+          shirt: shirts[Math.floor(Math.random() * shirts.length)],
+          skin: skins[Math.floor(Math.random() * skins.length)],
+          hair: hairs[Math.floor(Math.random() * hairs.length)],
+          style: Math.floor(Math.random() * 4)
+        });
+      }
+    }
+
+    const N = people.length;
+
+    function makeInstances(geo) {
+      const mesh = new THREE.InstancedMesh(
+        geo,
+        mat.clone(),
+        N
+      );
+
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      return mesh;
+    }
+
+    const body = makeInstances(geometry.body);
+    const head = makeInstances(geometry.head);
+    const hair = makeInstances(geometry.hair);
+    const armL = makeInstances(geometry.arm);
+    const armR = makeInstances(geometry.arm);
+    const legL = makeInstances(geometry.leg);
+    const legR = makeInstances(geometry.leg);
+
+    const color = new THREE.Color();
+
+    people.forEach((p, i) => {
+      body.setColorAt(i, color.setHex(p.shirt));
+      armL.setColorAt(i, color.setHex(p.shirt));
+      armR.setColorAt(i, color.setHex(p.shirt));
+
+      head.setColorAt(i, color.setHex(p.skin));
+      hair.setColorAt(i, color.setHex(p.hair));
+
+      legL.setColorAt(i, color.setHex(0x18233c));
+      legR.setColorAt(i, color.setHex(0x18233c));
+    });
+
+    return {
+      name: spec.name,
+      len: spec.len,
+      people,
+      body,
+      head,
+      hair,
+      armL,
+      armR,
+      legL,
+      legR
+    };
   });
+
   updateStands(0);
 }
-// Pose de cada persona: salto, brazos (levantados, aplaudiendo o caídos), ola coordinada y cabeza
-function updateStands(ts){
-  if(!STANDS.stands.length) return;
+
+// ── ANIMACIÓN DEL PÚBLICO ──
+
+function updateStands(ts) {
+
+  if (!STANDS.stands.length) return;
+
   STANDS.frame++;
-  const t=ts/1000;
-  const E = STANDS.mood==='victory' ? 1.2 : STANDS.mood==='defeat' ? 0.05 : (STANDS.cheer>0 ? 0.6+0.6*Math.min(1,STANDS.cheer/2.2) : 0.12);
-  const wave = (STANDS.cheer>0 || STANDS.mood==='victory');
-  for(const st of STANDS.stands){
-    st.people.forEach((p,i)=>{
-      const w=5+p.sp*3;
-      const jump = E*Math.pow(Math.max(0,Math.sin(t*w*0.8+p.ph)),2)*0.055;
-      const crest = wave ? Math.pow(Math.max(0, Math.cos((p.u+st.len/2)*4.0 - t*3.2)),6) : 0;   // la ola recorre la grada
-      const liftL = E>0.3 ? Math.max((0.5+0.5*Math.sin(t*w+p.ph))*E*2.5, crest*2.7) : 0.08;
-      const liftR = E>0.3 ? Math.max((0.5+0.5*Math.cos(t*w+p.ph))*E*2.5, crest*2.4) : 0.08;
-      const nod = STANDS.mood==='defeat' ? 0.7 : 0.1+0.15*E*Math.sin(t*w*0.5+p.ph);
-      _tmpV.copy(p.base); _tmpV.y+=jump;
-      _tmpM.compose(_tmpV, p.q, _one); st.body.setMatrixAt(i,_tmpM);
-      // cabeza: gira alrededor del cuello
-      _tmpQ.copy(p.q).multiply(_tmpQ2.setFromAxisAngle(_X, nod));
-      _tmpV.set(0,0.07,0).applyQuaternion(p.q); _tmpV.add(p.base); _tmpV.y+=jump;   // cuello = asiento + altura del torso
-      _tmpM.compose(_tmpV, _tmpQ, _one); st.head.setMatrixAt(i,_tmpM); st.hair.setMatrixAt(i,_tmpM);
-      // brazos: pivote en el hombro, cada uno con su movimiento
-      _tmpV.copy(p.base).setY(p.base.y+jump).add(new THREE.Vector3(-0.036,0.062,0).applyQuaternion(p.q));
-      _tmpQ.copy(p.q).multiply(_tmpQ2.setFromAxisAngle(_X, liftL));
-      _tmpM.compose(_tmpV, _tmpQ, _one); st.armL.setMatrixAt(i,_tmpM);
-      _tmpV.copy(p.base).setY(p.base.y+jump).add(new THREE.Vector3(0.036,0.062,0).applyQuaternion(p.q));
-      _tmpQ.copy(p.q).multiply(_tmpQ2.setFromAxisAngle(_X, liftR));
-      _tmpM.compose(_tmpV, _tmpQ, _one); st.armR.setMatrixAt(i,_tmpM);
+
+  const t = ts / 1000;
+
+  const excitement =
+    STANDS.mood === 'victory' ? 1.5 :
+    STANDS.mood === 'defeat' ? 0.08 :
+    STANDS.cheer > 0 ? 1.0 : 0.12;
+
+  const cheering =
+    STANDS.mood === 'victory' || STANDS.cheer > 0;
+
+  for (const st of STANDS.stands) {
+
+    st.people.forEach((p, i) => {
+
+      const w = p.speed * 5;
+
+      const jump = excitement *
+        Math.pow(Math.max(0, Math.sin(t * w + p.phase)), 2) *
+        0.045;
+
+      const wave = cheering
+        ? Math.pow(
+            Math.max(0, Math.sin(t * 2.5 + p.phase + i * 0.08)),
+            5
+          )
+        : 0;
+
+      const armsUp = cheering
+        ? Math.max(
+            wave * 1.7,
+            0.35 + Math.sin(t * w + p.phase) * 0.5
+          )
+        : 0.08;
+
+      const applause = cheering
+        ? Math.abs(Math.sin(t * 9 + p.phase)) * 0.7
+        : 0;
+
+      const pos = p.base.clone();
+      pos.y += jump;
+
+      // Cuerpo
+      _tmpM.compose(pos, p.q, _one);
+      st.body.setMatrixAt(i, _tmpM);
+
+      // Cabeza
+      _tmpV.copy(pos);
+      _tmpV.y += 0.045;
+
+      _tmpQ.copy(p.q).multiply(
+        _tmpQ2.setFromAxisAngle(
+          _X,
+          Math.sin(t * 2 + p.phase) * 0.12
+        )
+      );
+
+      _tmpM.compose(_tmpV, _tmpQ, _one);
+      st.head.setMatrixAt(i, _tmpM);
+      st.hair.setMatrixAt(i, _tmpM);
+
+      // Brazos articulados
+      const left = p.base.clone();
+      left.y += jump + 0.035;
+      left.x -= 0.035;
+
+      const right = p.base.clone();
+      right.y += jump + 0.035;
+      right.x += 0.035;
+
+      _tmpQ.copy(p.q).multiply(
+        _tmpQ2.setFromAxisAngle(_X, armsUp + applause)
+      );
+
+      _tmpM.compose(left, _tmpQ, _one);
+      st.armL.setMatrixAt(i, _tmpM);
+
+      _tmpQ.copy(p.q).multiply(
+        _tmpQ2.setFromAxisAngle(_X, armsUp + applause)
+      );
+
+      _tmpM.compose(right, _tmpQ, _one);
+      st.armR.setMatrixAt(i, _tmpM);
+
+      // Piernas
+      const l = p.base.clone();
+      l.y -= 0.018;
+      l.x -= 0.012;
+
+      const r = p.base.clone();
+      r.y -= 0.018;
+      r.x += 0.012;
+
+      _tmpM.compose(l, p.q, _one);
+      st.legL.setMatrixAt(i, _tmpM);
+
+      _tmpM.compose(r, p.q, _one);
+      st.legR.setMatrixAt(i, _tmpM);
     });
-    st.body.instanceMatrix.needsUpdate=true; st.head.instanceMatrix.needsUpdate=true; st.hair.instanceMatrix.needsUpdate=true;
-    st.armL.instanceMatrix.needsUpdate=true; st.armR.instanceMatrix.needsUpdate=true;
+
+    [
+      st.body, st.head, st.hair,
+      st.armL, st.armR, st.legL, st.legR
+    ].forEach(mesh => {
+      mesh.instanceMatrix.needsUpdate = true;
+    });
   }
-  if(STANDS.cheer>0) STANDS.cheer=Math.max(0, STANDS.cheer-1/60);
+
+  if (STANDS.cheer > 0) {
+    STANDS.cheer = Math.max(0, STANDS.cheer - 1 / 60);
+  }
 }
 
 // ── EFECTOS: anillo de luz y chispas al marcar (más bonito que confeti) ─────────────────
@@ -5224,33 +5502,175 @@ function updateCelebration(dt){
 function endCelebration(){ if(!CEL) return; CEL=null; $('celBanner').style.display='none'; }
 
 // ── SONIDO: público que grita, himno inventado y tonos de derrota ───────────────────────
-function sfxCheer(k){
-  if(!AC || MUTED || !SET.tog.sndGoal) return;
-  try{
-    const len=Math.floor(AC.sampleRate*1.4), buf=AC.createBuffer(1,len,AC.sampleRate), d=buf.getChannelData(0);
-    for(let i=0;i<len;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/len,1.5);
-    const src=AC.createBufferSource(); src.buffer=buf;
-    const f=AC.createBiquadFilter(); f.type='bandpass'; f.Q.value=1.2;
-    const n=AC.currentTime; f.frequency.setValueAtTime(700,n); f.frequency.linearRampToValueAtTime(1600,n+0.5); f.frequency.linearRampToValueAtTime(900,n+1.3);
-    const g=AC.createGain(); g.gain.value=0.35*k;
-    src.connect(f); f.connect(g); g.connect(AC.destination); src.start();
-  }catch(e){}
-}
-// Gritos de emoción: voces sintetizadas que suben de tono, con filtro de vocal
-function sfxShout(k){
-  if(!AC || MUTED || !SET.tog.sndGoal) return;
-  try{
-    const n=AC.currentTime;
-    for(let v=0; v<4; v++){
-      const o=AC.createOscillator(), f=AC.createBiquadFilter(), g=AC.createGain();
-      const base=240+Math.random()*120, start=n+Math.random()*0.15;
-      o.type='sawtooth'; o.frequency.setValueAtTime(base,start); o.frequency.linearRampToValueAtTime(base*1.7,start+0.45); o.frequency.linearRampToValueAtTime(base*1.3,start+0.9);
-      f.type='bandpass'; f.frequency.value=800+Math.random()*500; f.Q.value=2.2;
-      g.gain.setValueAtTime(0.0001,start); g.gain.exponentialRampToValueAtTime(0.10*k,start+0.12); g.gain.exponentialRampToValueAtTime(0.0001,start+1.0);
-      o.connect(f); f.connect(g); g.connect(AC.destination); o.start(start); o.stop(start+1.05);
+
+// ═══════════════════════════════════════════════════════════
+// AMBIENTE SONORO DEL ESTADIO
+// ═══════════════════════════════════════════════════════════
+
+function sfxCheer(k) {
+
+  if (!AC || MUTED || !SET.tog.sndGoal) return;
+
+  try {
+    const now = AC.currentTime;
+    const duration = 1.8;
+
+    // Ruido de una multitud
+    const length = Math.floor(AC.sampleRate * duration);
+    const buffer = AC.createBuffer(1, length, AC.sampleRate);
+    const data = buffer.getChannelData(0);
+
+    for (let i = 0; i < length; i++) {
+      data[i] = (Math.random() * 2 - 1) *
+        Math.pow(1 - i / length, 0.8);
     }
-  }catch(e){}
+
+    const source = AC.createBufferSource();
+    source.buffer = buffer;
+
+    const filter = AC.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(650, now);
+    filter.frequency.linearRampToValueAtTime(1800, now + 0.7);
+    filter.frequency.linearRampToValueAtTime(900, now + duration);
+
+    const gain = AC.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.16 * k, now + 0.25);
+    gain.gain.linearRampToValueAtTime(0.001, now + duration);
+
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(AC.destination);
+
+    source.start(now);
+
+  } catch (e) {
+    console.warn('Error en el sonido del público:', e);
+  }
 }
+
+function sfxShout(k) {
+
+  if (!AC || MUTED || !SET.tog.sndGoal) return;
+
+  try {
+
+    const now = AC.currentTime;
+
+    // Varias voces sintéticas con tonos y tiempos diferentes
+    const voices = 7;
+
+    for (let i = 0; i < voices; i++) {
+
+      const start = now + Math.random() * 0.35;
+      const base = 180 + Math.random() * 230;
+
+      const osc = AC.createOscillator();
+      const filter = AC.createBiquadFilter();
+      const gain = AC.createGain();
+
+      osc.type = 'triangle';
+
+      osc.frequency.setValueAtTime(base, start);
+      osc.frequency.linearRampToValueAtTime(
+        base * (1.25 + Math.random() * 0.5),
+        start + 0.35
+      );
+
+      osc.frequency.linearRampToValueAtTime(
+        base * 0.95,
+        start + 0.85
+      );
+
+      filter.type = 'bandpass';
+      filter.frequency.value = 700 + Math.random() * 900;
+      filter.Q.value = 1.1 + Math.random();
+
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(
+        0.035 * k,
+        start + 0.15
+      );
+
+      gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        start + 0.95
+      );
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(AC.destination);
+
+      osc.start(start);
+      osc.stop(start + 1);
+    }
+
+  } catch (e) {
+    console.warn('Error en los gritos del público:', e);
+  }
+}
+
+
+function sfxShout(k) {
+
+  if (!AC || MUTED || !SET.tog.sndGoal) return;
+
+  try {
+
+    const now = AC.currentTime;
+    const voices = 7;
+
+    for (let i = 0; i < voices; i++) {
+
+      const start = now + Math.random() * 0.35;
+      const base = 180 + Math.random() * 230;
+
+      const osc = AC.createOscillator();
+      const filter = AC.createBiquadFilter();
+      const gain = AC.createGain();
+
+      osc.type = 'triangle';
+
+      osc.frequency.setValueAtTime(base, start);
+      osc.frequency.linearRampToValueAtTime(
+        base * (1.25 + Math.random() * 0.5),
+        start + 0.35
+      );
+
+      osc.frequency.linearRampToValueAtTime(
+        base * 0.95,
+        start + 0.85
+      );
+
+      filter.type = 'bandpass';
+      filter.frequency.value = 700 + Math.random() * 900;
+      filter.Q.value = 1.1 + Math.random();
+
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(
+        0.035 * k,
+        start + 0.15
+      );
+
+      gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        start + 0.95
+      );
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(AC.destination);
+
+      osc.start(start);
+      osc.stop(start + 1);
+    }
+
+  } catch (e) {
+    console.warn('Error en los gritos del público:', e);
+  }
+}
+
 // Himnos inventados, uno por idioma (cada uno con su escala, su ritmo y su timbre). Notas: nombre + duración en tiempos.
 const ANTHEMS={
   es:{wave:'triangle', notes:'C5:.45 E5:.45 G5:.45 C6:.9 B5:.45 A5:.45 G5:.9 E5:.45 G5:.45 A5:.45 F5:.9 G5:.45 A5:.45 G5:.45 E5:.9 D5:.45 C5:.45 E5:.45 G5:.45 C5:1.35'},
