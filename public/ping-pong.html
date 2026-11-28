@@ -1007,7 +1007,7 @@ table.standings tr.top1 td:nth-child(2){color:var(--acc);font-family:'Orbitron',
 #gServe{position:absolute;bottom:max(70px,calc(env(safe-area-inset-bottom) + 60px));left:50%;transform:translateX(-50%);font-size:clamp(18px,3vw,26px);padding:14px 40px;z-index:7;display:none;background:rgba(6,8,16,.85)}
 #gPause{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(5,7,14,.72);z-index:20}
 #gPause .pbox{display:flex;flex-direction:column;gap:14px;align-items:center;padding:24px;background:rgba(10,14,26,.94);border:2px solid #ffe44d;border-radius:16px}
-#gChat{position:absolute;right:12px;bottom:12px;width:min(340px,92vw);height:min(360px,48vh);display:none;flex-direction:column;gap:6px;background:rgba(8,11,22,.94);border:1.5px solid #5d7cff;border-radius:14px;padding:10px;z-index:15;box-sizing:border-box}
+#gChat{position:absolute;right:12px;bottom:12px;width:min(340px,92vw);height:min(360px,48vh);display:none;flex-direction:column;gap:6px;background:rgba(8,11,22,.94);border:1.5px solid #5d7cff;border-radius:14px;padding:10px;z-index:21;box-sizing:border-box}
 .chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-family:'Orbitron',monospace;font-size:.6rem;letter-spacing:.12em;color:#88aaff}
 .chat-head button{min-height:34px;min-width:34px;padding:2px 8px}
 #chatLog{flex:1;overflow-y:auto;font-size:14px;color:#dfe6ff;display:flex;flex-direction:column;gap:4px;min-height:60px}
@@ -3709,26 +3709,103 @@ function showOver(){
   refreshCurrency();
   goTo('sOver');
 }
-window.addEventListener('keydown', e=>{
-  const k=e.key.toLowerCase();
-  if(EW.open){ if(k==='arrowleft') moveEmoteSel(-1); else if(k==='arrowright') moveEmoteSel(1); else if(k==='enter'){ e.preventDefault(); closeEmoteWheel(true); } else if(k==='escape'||k==='r'){ e.preventDefault(); closeEmoteWheel(false); } return; }
-  if(k==='r' && G && emotesOn() && $('gameArea').style.display!=='none'){ e.preventDefault(); openEmoteWheel(); return; }
-  if((k==='p'||k==='escape') && G && $('gameArea').style.display!=='none'){ e.preventDefault(); togglePause(); return; }
-  if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k)) e.preventDefault();
-  if(!G || $('gameArea').style.display==='none') return;
-  const a=MOVE_A[k], b=MOVE_B[k];
-  if(a) KEY_A[a]=true;
-  if(b){ if(MODE==='single') KEY_A[b]=true; else KEY_B[b]=true; }
-  if(k===' ') KEY_A.serve=true;
-  if(k==='enter'){ if(MODE==='single') KEY_A.serve=true; else KEY_B.serve=true; }
+
+function isTypingTarget(e) {
+  const el = e.target;
+  return !!el && (
+    el.matches('input, textarea, select') ||
+    el.isContentEditable
+  );
+}
+
+function clearGameKeys() {
+  for (const key of Object.keys(KEY_A)) KEY_A[key] = false;
+  for (const key of Object.keys(KEY_B)) KEY_B[key] = false;
+}
+
+window.addEventListener('keydown', e => {
+
+  // No controlar la partida mientras se escribe
+  if (isTypingTarget(e)) return;
+
+  const k = e.key.toLowerCase();
+
+  if (EW.open) {
+    if (k === 'arrowleft') moveEmoteSel(-1);
+    else if (k === 'arrowright') moveEmoteSel(1);
+    else if (k === 'enter') {
+      e.preventDefault();
+      closeEmoteWheel(true);
+    }
+    else if (k === 'escape' || k === 'r') {
+      e.preventDefault();
+      closeEmoteWheel(false);
+    }
+    return;
+  }
+
+  if (k === 'r' && G && emotesOn() &&
+      $('gameArea').style.display !== 'none') {
+    e.preventDefault();
+    openEmoteWheel();
+    return;
+  }
+
+  if ((k === 'p' || k === 'escape') &&
+      G && $('gameArea').style.display !== 'none') {
+    e.preventDefault();
+    togglePause();
+    return;
+  }
+
+  if (PAUSED) return;
+
+  if (['arrowup', 'arrowdown', 'arrowleft',
+       'arrowright', ' '].includes(k)) {
+    e.preventDefault();
+  }
+
+  if (!G || $('gameArea').style.display === 'none') return;
+
+  const a = MOVE_A[k], b = MOVE_B[k];
+
+  if (a) KEY_A[a] = true;
+  if (b) {
+    if (MODE === 'single') KEY_A[b] = true;
+    else KEY_B[b] = true;
+  }
+
+  if (k === ' ') KEY_A.serve = true;
+  if (k === 'enter') {
+    if (MODE === 'single') KEY_A.serve = true;
+    else KEY_B.serve = true;
+  }
 });
-window.addEventListener('keyup', e=>{
-  const k=e.key.toLowerCase(); const a=MOVE_A[k], b=MOVE_B[k];
-  if(a) KEY_A[a]=false;
-  if(b){ KEY_A[b]=false; KEY_B[b]=false; }
-  if(k===' ') KEY_A.serve=false;
-  if(k==='enter'){ KEY_A.serve=false; KEY_B.serve=false; }
+
+window.addEventListener('keyup', e => {
+
+  if (isTypingTarget(e)) return;
+
+  const k = e.key.toLowerCase();
+  const a = MOVE_A[k], b = MOVE_B[k];
+
+  if (a) KEY_A[a] = false;
+  if (b) {
+    KEY_A[b] = false;
+    KEY_B[b] = false;
+  }
+
+  if (k === ' ') KEY_A.serve = false;
+  if (k === 'enter') {
+    KEY_A.serve = false;
+    KEY_B.serve = false;
+  }
 });
+
+// Evitar que una tecla mantenida antes de escribir
+// deje una pala moviéndose.
+$('chatInput').addEventListener('focus', clearGameKeys);
+
 function ptrSide(x){ return (MODE==='multi' && x>window.innerWidth/2) ? P2 : P1; }
 function setPtr(id,e){
   const side=ptrSide(e.clientX);
